@@ -1,0 +1,12 @@
+name = "vr"
+main = "worker.js"
+compatibility_date = "2026-12-17"
+
+[assets]
+directory = "."
+binding = "ASSETS"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "svsp-events-db"
+database_id = "2941d8de-fb7b-4b1a-83e0-e813feef6acf"
