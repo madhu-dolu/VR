@@ -1,0 +1,3 @@
+// ADMIN CREDENTIALS CONFIGURATION: move these values to a real backend later.
+const ADMIN_CONFIG={username:"",mobile:"",password:""};
+document.getElementById("loginForm").addEventListener("submit",event=>{event.preventDefault();const identity=document.getElementById("identity").value.trim().toLowerCase();const password=document.getElementById("password").value;const validIdentity=identity===ADMIN_CONFIG.username||identity===ADMIN_CONFIG.mobile;if(validIdentity&&password===ADMIN_CONFIG.password){sessionStorage.setItem("svsp-admin-logged-in","true");window.location.href="admin.html"}else document.getElementById("error").textContent="The username/email or password is incorrect"});
