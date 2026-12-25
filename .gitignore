@@ -1,0 +1,24 @@
+# Editor and IDE files
+.vscode/
+.idea/
+
+# Dependencies and generated folders
+node_modules/
+dist/
+build/
+
+# Environment and secret files
+.env
+.env.*
+!.env.example
+
+# Logs and operating-system files
+*.log
+.DS_Store
+Thumbs.db
+
+# Temporary files
+*.tmp
+*.temp
+tmp/
+temp/
