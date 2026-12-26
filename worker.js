@@ -76,6 +76,12 @@ async function isCustomer(request, env) {
   return parts[0] === "customer" && Number(parts[2]) > Date.now() && token[1] === await sign(value, env.ADMIN_PASSWORD);
 }
 
+// Return the customer ID from a valid customer cookie.
+async function customerId(request, env) {
+  if (!await isCustomer(request, env)) return "";
+  return new TextDecoder().decode(fromBase64(getCookie(request, "svsp_user").split(".")[0])).split(":")[1];
+}
+
 // Validate and normalize a product received from an admin request.
 function productFromBody(body, existing = {}) {
   const price = Number(body.price);
@@ -120,6 +126,27 @@ export default {
     if (url.pathname === "/api/products" && request.method === "GET") {
       const result = await env.DB.prepare("SELECT id, name, category, price, description, image, status, is_visible AS isVisible FROM products ORDER BY created_at DESC").all();
       return json({ products: result.results || [] });
+    }
+    if (url.pathname === "/api/requests" && request.method === "POST") {
+      const userId = await customerId(request, env);
+      if (!userId) return json({ error: "Customer login required" }, 401);
+      const body = await request.json().catch(() => ({}));
+      const items = Array.isArray(body.items) ? body.items : [];
+      if (!items.length) return json({ error: "Add at least one item" }, 400);
+      const days = Math.max(1, Number(body.days) || 1);
+      const requestId = crypto.randomUUID();
+      const total = items.reduce((sum, item) => sum + Math.max(0, Number(item.price) || 0) * Math.max(1, Number(item.quantity) || 1) * days, 0);
+      await env.DB.prepare("INSERT INTO requests (id, user_id, original_total, final_total) VALUES (?, ?, ?, ?)").bind(requestId, userId, total, total).run();
+      for (const item of items) await env.DB.prepare("INSERT INTO request_items (id, request_id, product_id, product_name, quantity, customer_price, owner_price, days) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").bind(crypto.randomUUID(), requestId, String(item.productId), String(item.productName), Math.max(1, Number(item.quantity) || 1), Number(item.price) || 0, Number(item.price) || 0, days).run();
+      return json({ success: true, requestId }, 201);
+    }
+    if (url.pathname === "/api/account" && request.method === "DELETE") {
+      const userId = await customerId(request, env);
+      if (!userId) return json({ error: "Customer login required" }, 401);
+      await env.DB.prepare("DELETE FROM request_items WHERE request_id IN (SELECT id FROM requests WHERE user_id = ?)").bind(userId).run();
+      await env.DB.prepare("DELETE FROM requests WHERE user_id = ?").bind(userId).run();
+      await env.DB.prepare("DELETE FROM users WHERE id = ?").bind(userId).run();
+      return json({ success: true });
     }
     if (!await isAdmin(request, env)) return json({ error: "Admin login required" }, 401);
     if (url.pathname === "/api/products" && request.method === "POST") {
