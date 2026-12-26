@@ -1,4 +1,4 @@
-fetch("/api/me").then(response=>response.json()).then(result=>{if(!result.authenticated)window.location.href="admin-login.html"}).catch(()=>window.location.href="admin-login.html");
+fetch("/api/me").then(response=>response.json()).then(result=>{if(result.role!=="owner")window.location.href="admin-login.html"}).catch(()=>window.location.href="admin-login.html");
 let products=JSON.parse(localStorage.getItem("svsp-events-products-v2"))||[];const save=()=>localStorage.setItem("svsp-events-products-v2",JSON.stringify(products));
 const money=v=>"₹"+Number(v).toLocaleString("en-IN");const imageFor=p=>p.image||({Tents:"category-tents.jpg",Seating:"category-tents.jpg",Decoration:"category-decoration.jpg",Sound:"category-sound.jpg",Lighting:"category-decoration.jpg",Equipment:"category-equipment.jpg",Services:"category-equipment.jpg"}[p.category]||"category-equipment.jpg");const statusOf=p=>p.status||(p.available===false?"not_available":"available");
 function toast(m,e=false){const t=document.getElementById("toast");t.textContent=m;t.classList.toggle("error-toast",e);t.classList.add("show");setTimeout(()=>t.classList.remove("show"),2200)}

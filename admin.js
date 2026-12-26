@@ -1,4 +1,4 @@
-fetch("/api/me").then(response=>response.json()).then(result=>{if(!result.authenticated)window.location.href="admin-login.html"}).catch(()=>window.location.href="admin-login.html");
+fetch("/api/me").then(response=>response.json()).then(result=>{if(result.role!=="owner")window.location.href="admin-login.html"}).catch(()=>window.location.href="admin-login.html");
 let products=JSON.parse(localStorage.getItem("svsp-events-products-v2"))||[];let editingId=null;const money=v=>"₹"+Number(v).toLocaleString("en-IN");const save=()=>localStorage.setItem("svsp-events-products-v2",JSON.stringify(products));
 if(products.length===0){products=[
 {id:"1",name:"DJ",category:"Sound",price:2500,description:"DJ service for your event celebration.",image:"item-sound.jpg",status:"available",available:true,isVisible:true},

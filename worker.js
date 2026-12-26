@@ -122,7 +122,11 @@ export default {
       return new Response(JSON.stringify({ success: true, role: user.role }), { headers: { "Content-Type": "application/json", "Set-Cookie": `svsp_user=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800` } });
     }
     if (url.pathname === "/api/logout" && request.method === "POST") { const headers = new Headers(); headers.append("Set-Cookie", "svsp_admin=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0"); headers.append("Set-Cookie", "svsp_user=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0"); return new Response(null, { status: 204, headers }); }
-    if (url.pathname === "/api/me" && request.method === "GET") return json({ authenticated: await isAdmin(request, env) || await isCustomer(request, env) });
+    if (url.pathname === "/api/me" && request.method === "GET") {
+      if (await isAdmin(request, env)) return json({ authenticated: true, role: "owner" });
+      if (await isCustomer(request, env)) return json({ authenticated: true, role: "customer" });
+      return json({ authenticated: false, role: null });
+    }
     if (url.pathname === "/api/products" && request.method === "GET") {
       const result = await env.DB.prepare("SELECT id, name, category, price, description, image, status, is_visible AS isVisible FROM products ORDER BY created_at DESC").all();
       return json({ products: result.results || [] });
