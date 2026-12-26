@@ -66,6 +66,16 @@ async function isAdmin(request, env) {
   return parts[1] === await sign(value, env.ADMIN_PASSWORD);
 }
 
+// Check whether the request contains a valid customer session cookie.
+async function isCustomer(request, env) {
+  if (!env.ADMIN_PASSWORD) return false;
+  const token = getCookie(request, "svsp_user").split(".");
+  if (token.length !== 2) return false;
+  const value = new TextDecoder().decode(fromBase64(token[0]));
+  const parts = value.split(":");
+  return parts[0] === "customer" && Number(parts[2]) > Date.now() && token[1] === await sign(value, env.ADMIN_PASSWORD);
+}
+
 // Validate and normalize a product received from an admin request.
 function productFromBody(body, existing = {}) {
   const price = Number(body.price);
@@ -104,8 +114,8 @@ export default {
       const token = await createSession(user.role, user.id, env.ADMIN_PASSWORD);
       return new Response(JSON.stringify({ success: true, role: user.role }), { headers: { "Content-Type": "application/json", "Set-Cookie": `svsp_user=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800` } });
     }
-    if (url.pathname === "/api/logout" && request.method === "POST") return new Response(null, { status: 204, headers: { "Set-Cookie": "svsp_admin=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0" } });
-    if (url.pathname === "/api/me" && request.method === "GET") return json({ authenticated: await isAdmin(request, env) });
+    if (url.pathname === "/api/logout" && request.method === "POST") { const headers = new Headers(); headers.append("Set-Cookie", "svsp_admin=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0"); headers.append("Set-Cookie", "svsp_user=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0"); return new Response(null, { status: 204, headers }); }
+    if (url.pathname === "/api/me" && request.method === "GET") return json({ authenticated: await isAdmin(request, env) || await isCustomer(request, env) });
     if (url.pathname === "/api/products" && request.method === "GET") {
       const result = await env.DB.prepare("SELECT id, name, category, price, description, image, status, is_visible AS isVisible FROM products ORDER BY created_at DESC").all();
       return json({ products: result.results || [] });
