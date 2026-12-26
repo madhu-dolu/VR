@@ -110,7 +110,16 @@ export default {
         return new Response(JSON.stringify({ success: true, role: "owner" }), { headers: { "Content-Type": "application/json", "Set-Cookie": `svsp_admin=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800` } });
       }
       const user = await env.DB.prepare("SELECT id, password_hash, role FROM users WHERE LOWER(email) = ? OR mobile = ?").bind(identity, identity.replace(/\D/g, "")).first();
-      if (!user || !(await verifyPassword(body.password, user.password_hash))) return json({ error: "Invalid username or password" }, 401);
+      if (!user) {
+        const id = crypto.randomUUID();
+        const email = identity.includes("@") ? identity : null;
+        const mobile = identity.replace(/\D/g, "") || null;
+        if (!email && !mobile || String(body.password || "").length < 8) return json({ error: "Use a valid email/mobile number and a password of at least 8 characters" }, 400);
+        await env.DB.prepare("INSERT INTO users (id, email, mobile, password_hash, role) VALUES (?, ?, ?, ?, 'customer')").bind(id, email, mobile, await hashPassword(body.password)).run();
+        const token = await createSession("customer", id, env.ADMIN_PASSWORD);
+        return new Response(JSON.stringify({ success: true, role: "customer", firstLogin: true }), { headers: { "Content-Type": "application/json", "Set-Cookie": `svsp_user=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800` } });
+      }
+      if (!(await verifyPassword(body.password, user.password_hash))) return json({ error: "Invalid username or password" }, 401);
       const token = await createSession(user.role, user.id, env.ADMIN_PASSWORD);
       return new Response(JSON.stringify({ success: true, role: user.role }), { headers: { "Content-Type": "application/json", "Set-Cookie": `svsp_user=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800` } });
     }
