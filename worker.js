@@ -32,15 +32,38 @@ async function sign(value, secret) {
   return toBase64(new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value))));
 }
 
+// Create a strong password hash before saving a customer password.
+async function hashPassword(password, salt = crypto.getRandomValues(new Uint8Array(16))) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt, iterations: 100000, hash: "SHA-256" }, key, 256);
+  return `${toBase64(salt)}.${toBase64(new Uint8Array(bits))}`;
+}
+
+// Compare a password with a previously saved password hash.
+async function verifyPassword(password, savedHash) {
+  const parts = String(savedHash || "").split(".");
+  if (parts.length !== 2) return false;
+  const expected = await hashPassword(password, fromBase64(parts[0]));
+  return expected === savedHash;
+}
+
+// Create a signed cookie for an authenticated customer or owner.
+async function createSession(role, userId, secret) {
+  const value = `${role}:${userId}:${Date.now() + 8 * 60 * 60 * 1000}`;
+  return `${toBase64(new TextEncoder().encode(value))}.${await sign(value, secret)}`;
+}
+
 // Check that the session cookie was created by this Worker and has not expired.
 async function isAdmin(request, env) {
   if (!env.ADMIN_PASSWORD) return false;
   const token = getCookie(request, "svsp_admin");
   const parts = token.split(".");
   if (parts.length !== 2) return false;
-  const expires = Number(parts[0]);
-  if (!Number.isFinite(expires) || expires < Date.now()) return false;
-  return parts[1] === await sign(parts[0], env.ADMIN_PASSWORD);
+  const value = new TextDecoder().decode(fromBase64(parts[0]));
+  const values = value.split(":");
+  const expires = Number(values[2]);
+  if (values[0] !== "owner" || !Number.isFinite(expires) || expires < Date.now()) return false;
+  return parts[1] === await sign(value, env.ADMIN_PASSWORD);
 }
 
 // Validate and normalize a product received from an admin request.
@@ -56,14 +79,30 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(request);
+    if (url.pathname === "/api/register" && request.method === "POST") {
+      const body = await request.json().catch(() => ({}));
+      const email = String(body.email || "").trim().toLowerCase() || null;
+      const mobile = String(body.mobile || "").replace(/\D/g, "") || null;
+      const password = String(body.password || "");
+      if ((!email && !mobile) || password.length < 8) return json({ error: "Enter an email or mobile number and a password of at least 8 characters" }, 400);
+      const duplicate = await env.DB.prepare("SELECT id FROM users WHERE (email = ? AND email IS NOT NULL) OR (mobile = ? AND mobile IS NOT NULL)").bind(email, mobile).first();
+      if (duplicate) return json({ error: "This email or mobile number is already registered" }, 409);
+      const id = crypto.randomUUID();
+      await env.DB.prepare("INSERT INTO users (id, email, mobile, password_hash, role) VALUES (?, ?, ?, ?, 'customer')").bind(id, email, mobile, await hashPassword(password)).run();
+      return json({ success: true, role: "customer" }, 201);
+    }
     if (url.pathname === "/api/login" && request.method === "POST") {
       const body = await request.json().catch(() => ({}));
       const identity = String(body.identity || "").trim().toLowerCase();
       const username = String(env.ADMIN_USERNAME || "").trim().toLowerCase();
-      if (!username || !env.ADMIN_PASSWORD || identity !== username || body.password !== env.ADMIN_PASSWORD) return json({ error: "Invalid username or password" }, 401);
-      const expires = Date.now() + 8 * 60 * 60 * 1000;
-      const token = `${expires}.${await sign(String(expires), env.ADMIN_PASSWORD)}`;
-      return new Response(JSON.stringify({ success: true }), { headers: { "Content-Type": "application/json", "Set-Cookie": `svsp_admin=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800` } });
+      if (username && env.ADMIN_PASSWORD && identity === username && body.password === env.ADMIN_PASSWORD) {
+        const token = await createSession("owner", "owner", env.ADMIN_PASSWORD);
+        return new Response(JSON.stringify({ success: true, role: "owner" }), { headers: { "Content-Type": "application/json", "Set-Cookie": `svsp_admin=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800` } });
+      }
+      const user = await env.DB.prepare("SELECT id, password_hash, role FROM users WHERE LOWER(email) = ? OR mobile = ?").bind(identity, identity.replace(/\D/g, "")).first();
+      if (!user || !(await verifyPassword(body.password, user.password_hash))) return json({ error: "Invalid username or password" }, 401);
+      const token = await createSession(user.role, user.id, env.ADMIN_PASSWORD);
+      return new Response(JSON.stringify({ success: true, role: user.role }), { headers: { "Content-Type": "application/json", "Set-Cookie": `svsp_user=${encodeURIComponent(token)}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=28800` } });
     }
     if (url.pathname === "/api/logout" && request.method === "POST") return new Response(null, { status: 204, headers: { "Set-Cookie": "svsp_admin=; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=0" } });
     if (url.pathname === "/api/me" && request.method === "GET") return json({ authenticated: await isAdmin(request, env) });
